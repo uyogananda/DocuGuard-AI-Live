@@ -1,0 +1,33 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: agentic_fraud_framework
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - PROJECT_NAME=Agentic Multimodal AI Framework for Explainable Document Fraud Detection and Risk Assessment
+      - MONGODB_URI=${MONGODB_URI:-}
+      - MONGODB_DB_NAME=${MONGODB_DB_NAME:-docuguard_ai}
+      - MONGODB_GRIDFS_BUCKET=${MONGODB_GRIDFS_BUCKET:-fs}
+      - DATABASE_URL=sqlite:///./data/fraud_detection.db
+      - SECRET_KEY=${SECRET_KEY:-}
+      - ACCESS_TOKEN_EXPIRE_MINUTES=480
+      - WEIGHT_FORENSIC=0.35
+      - WEIGHT_ARITHMETIC=0.35
+      - WEIGHT_CROSS_DOC=0.30
+      - THRESHOLD_LOW=0.30
+      - THRESHOLD_HIGH=0.70
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "sh", "-c", "curl -fsS http://127.0.0.1:${PORT:-8000}/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s

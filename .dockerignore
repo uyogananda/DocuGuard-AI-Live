@@ -1,0 +1,27 @@
+# Secrets and local environment files (never bake into Docker images)
+.env
+.env.*
+!.env.example
+
+# Version control, virtualenvs, caches & test artifacts
+.git
+.venv
+venv
+env
+__pycache__
+*.pyc
+.pytest_cache
+.coverage
+htmlcov
+
+# Local runtime DB and uploaded files
+*.db
+*.sqlite
+data/uploads/*
+data/preprocessed/*
+data/heatmaps/*
+data/annotated/*
+!data/uploads/.gitkeep
+!data/preprocessed/.gitkeep
+!data/heatmaps/.gitkeep
+!data/annotated/.gitkeep
