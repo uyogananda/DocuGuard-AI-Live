@@ -589,7 +589,7 @@
               <div class="space-y-2 text-xs">
                 <div>
                   <div class="flex justify-between text-[11px] mb-0.5">
-                    <span class="text-slate-400">Visual Forensics (w=0.40)</span>
+                    <span class="text-slate-400">Visual Forensics (w=0.35)</span>
                     <span id="contrib-val-forensics" class="font-mono text-slate-200">0.00</span>
                   </div>
                   <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
@@ -609,7 +609,7 @@
 
                 <div>
                   <div class="flex justify-between text-[11px] mb-0.5">
-                    <span class="text-slate-400">Cross-Document (w=0.25)</span>
+                    <span class="text-slate-400">Cross-Document (w=0.30)</span>
                     <span id="contrib-val-cross" class="font-mono text-slate-200">0.00</span>
                   </div>
                   <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
@@ -852,7 +852,7 @@
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label class="block text-xs font-medium text-slate-300 mb-1">Visual Forensics</label>
-                  <input type="number" step="0.05" id="cfg-weight-forensics" value="0.40" class="w-full bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-slate-200">
+                  <input type="number" step="0.05" id="cfg-weight-forensics" value="0.35" class="w-full bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-slate-200">
                 </div>
                 <div>
                   <label class="block text-xs font-medium text-slate-300 mb-1">Arithmetic Audit</label>
@@ -860,7 +860,7 @@
                 </div>
                 <div>
                   <label class="block text-xs font-medium text-slate-300 mb-1">Cross-Document</label>
-                  <input type="number" step="0.05" id="cfg-weight-cross" value="0.25" class="w-full bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-slate-200">
+                  <input type="number" step="0.05" id="cfg-weight-cross" value="0.30" class="w-full bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-slate-200">
                 </div>
               </div>
             </div>
@@ -971,17 +971,15 @@
       "Researcher": { name: "Dr. Evelyn Wright", pass: "researcher_pass" },
     };
 
-    // Initialize Application
+    // Initialize Application (do NOT auto-create demo cases on every visit!)
     document.addEventListener("DOMContentLoaded", async () => {
       lucide.createIcons();
       await checkStorageHealth();
       await authenticateDefaultUser();
       await refreshAllCases();
-      await loadResearchMetrics();
-      await loadAblationMatrix();
-      await loadSystemConfig();
-      // Auto-load clean demo case for instant presentation
-      loadDemoScenario('clean');
+      loadResearchMetrics();
+      loadAblationMatrix();
+      loadSystemConfig();
     });
 
     async function checkStorageHealth() {
@@ -1088,6 +1086,8 @@
       }
 
       closeMobileSidebar();
+      if (screenId === "screen-compliance") loadAuditLogs();
+      if (screenId === "screen-overview" || screenId === "screen-cases") refreshAllCases();
       const scroller = document.getElementById("main-content-scroll");
       if (scroller) scroller.scrollTop = 0;
       window.scrollTo({ top: 0 });
@@ -1209,8 +1209,8 @@
 
     function getStatusClass(status) {
       if (status.includes("APPROVE") || status.includes("ROUTINE")) return "bg-emerald-950 text-emerald-400 border border-emerald-800";
-      if (status.includes("REJECT")) return "bg-rose-950 text-rose-400 border border-rose-800";
-      if (status.includes("FLAGGED") || status.includes("ESCALATE")) return "bg-amber-950 text-amber-400 border border-amber-800";
+      if (status.includes("REJECT") || status.includes("FAILED")) return "bg-rose-950 text-rose-400 border border-rose-800";
+      if (status.includes("FLAGGED") || status.includes("ESCALATE") || status.includes("PROCESSING")) return "bg-amber-950 text-amber-400 border border-amber-800";
       return "bg-slate-800 text-slate-300 border border-slate-700";
     }
 
@@ -1222,26 +1222,46 @@
       }
     }
 
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 60000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, { ...options, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     async function handleCreateAndUploadCase(e) {
       e.preventDefault();
       const applicantRef = document.getElementById("upload-applicant-ref").value;
       const docType = document.getElementById("upload-doc-type").value;
       const fileInput = document.getElementById("upload-file-input");
+      const submitBtn = document.getElementById("btn-submit-upload");
 
       if (!fileInput.files || !fileInput.files[0]) {
         showToast("Please choose a document file.", true);
         return;
       }
 
+      const origBtnHtml = submitBtn.innerHTML;
+      submitBtn.disabled = true;
+      submitBtn.classList.add("opacity-70", "cursor-not-allowed");
+      submitBtn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Processing document...`;
+      lucide.createIcons();
+
       showToast("Creating case and ingesting document...");
       try {
         // 1. Create Case
-        const caseRes = await fetch("/api/v1/cases", {
+        const caseRes = await fetchWithTimeout("/api/v1/cases", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ applicant_ref: applicantRef }),
-        });
-        if (!caseRes.ok) throw new Error("Failed to create case");
+        }, 30000);
+        if (!caseRes.ok) {
+          const errBody = await caseRes.json().catch(() => ({}));
+          throw new Error(errBody.detail || "Failed to create case");
+        }
         const caseData = await caseRes.json();
         const caseId = caseData.case_id;
 
@@ -1250,10 +1270,10 @@
         formData.append("doc_type", docType);
         formData.append("file", fileInput.files[0]);
 
-        const uploadRes = await fetch(`/api/v1/cases/${caseId}/documents`, {
+        const uploadRes = await fetchWithTimeout(`/api/v1/cases/${caseId}/documents`, {
           method: "POST",
           body: formData,
-        });
+        }, 60000);
         if (!uploadRes.ok) {
           const errBody = await uploadRes.json().catch(() => ({}));
           throw new Error(errBody.detail || "Failed to upload document");
@@ -1263,17 +1283,28 @@
 
         // 3. Trigger Verification Pipeline
         showToast(`Saved to ${savedIn}. Running multi-agent verification...`);
-        const procRes = await fetch(`/api/v1/cases/${caseId}/process`, {
+        const procRes = await fetchWithTimeout(`/api/v1/cases/${caseId}/process`, {
           method: "POST",
-        });
-        if (!procRes.ok) throw new Error("Failed to run verification pipeline");
+        }, 60000);
+        if (!procRes.ok) {
+          const errBody = await procRes.json().catch(() => ({}));
+          throw new Error(errBody.detail || `Pipeline failed (HTTP ${procRes.status})`);
+        }
 
         showToast("Pipeline completed successfully!");
         await openCaseInWorkspace(caseId);
         refreshAllCases();
       } catch (err) {
         console.error(err);
-        showToast(err.message || "Error processing verification case.", true);
+        const msg = err.name === "AbortError"
+          ? "Request timed out. Please retry in a moment."
+          : (err.message || "Error processing verification case.");
+        showToast(msg, true);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.classList.remove("opacity-70", "cursor-not-allowed");
+        submitBtn.innerHTML = origBtnHtml;
+        lucide.createIcons();
       }
     }
 
@@ -1282,6 +1313,8 @@
     // =====================================================================
     async function openCaseInWorkspace(caseId) {
       state.currentCaseId = caseId;
+      state.currentDocIndex = 0;
+      state.currentReportData = null;
       navigate("screen-review");
 
       try {
@@ -1306,6 +1339,21 @@
         if (repRes.ok) {
           state.currentReportData = await repRes.json();
           renderRiskReport(state.currentReportData);
+        } else {
+          document.getElementById("ws-risk-score-display").textContent = "--";
+          document.getElementById("gauge-arc").style.strokeDashoffset = 251.2;
+          const statusNow = state.currentCaseData?.status || "PENDING";
+          document.getElementById("ws-tier-badge").textContent = `STATUS: ${statusNow}`;
+          document.getElementById("ws-tier-badge").className = "text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700";
+          document.getElementById("ws-regulatory-label").textContent = statusNow === "FAILED"
+            ? "Processing failed — click Reprocess to retry"
+            : "Report not generated yet";
+          document.getElementById("ws-regulatory-label").className = "text-xs font-bold text-slate-300 px-2 py-1 rounded bg-slate-800/60 border border-slate-700";
+          document.getElementById("ws-rationale-text").textContent = statusNow === "FAILED"
+            ? "The previous verification attempt did not complete. Click Reprocess to run again."
+            : "No risk report available for this case yet.";
+          document.getElementById("ws-evidence-cards").innerHTML = `<div class="text-xs text-slate-500 py-3 text-center">No report evidence yet.</div>`;
+          document.getElementById("canvas-anomaly-pills").innerHTML = "";
         }
 
         // Render Canvas
@@ -1464,13 +1512,13 @@
         if (a.agent === "cross_document") crossSub = 0.90;
       });
 
-      document.getElementById("contrib-val-forensics").textContent = (visSub * 0.40).toFixed(2);
+      document.getElementById("contrib-val-forensics").textContent = (visSub * 0.35).toFixed(2);
       document.getElementById("contrib-bar-forensics").style.width = `${Math.min(100, visSub * 100)}%`;
 
       document.getElementById("contrib-val-arithmetic").textContent = (arithSub * 0.35).toFixed(2);
       document.getElementById("contrib-bar-arithmetic").style.width = `${Math.min(100, arithSub * 100)}%`;
 
-      document.getElementById("contrib-val-cross").textContent = (crossSub * 0.25).toFixed(2);
+      document.getElementById("contrib-val-cross").textContent = (crossSub * 0.30).toFixed(2);
       document.getElementById("contrib-bar-cross").style.width = `${Math.min(100, crossSub * 100)}%`;
 
       // Evidence Chain Cards

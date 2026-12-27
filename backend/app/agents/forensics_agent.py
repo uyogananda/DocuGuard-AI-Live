@@ -49,12 +49,14 @@ class VisualForensicModule:
         buffer.seek(0)
         resaved_pil = Image.open(buffer).convert("RGB")
 
-        # Compute absolute pixel difference
+        # Compute absolute pixel difference using compact uint8/float32 arithmetic
         diff = ImageChops.difference(orig_pil, resaved_pil)
-        diff_np = np.array(diff, dtype=np.float32)
+        diff_np = np.asarray(diff, dtype=np.float32)
+        del resaved_pil, orig_pil, buffer
 
         # Scale and amplify difference map
         amplified = np.clip(diff_np * self.scale_factor, 0, 255).astype(np.uint8)
+        del diff_np, diff
 
         # Calculate anomaly score (intensity variance across high-frequency areas)
         mean_intensity = float(np.mean(amplified))
@@ -120,9 +122,9 @@ class VisualForensicModule:
         return alignment_issues
 
     def detect_image_anomalies(self, image: np.ndarray) -> List[Dict[str, Any]]:
-        """Analyzes spatial noise variance using high-pass Laplacian filtering to find spliced patches."""
+        """Analyzes spatial noise variance using float32 Laplacian filtering to find spliced patches."""
         gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY) if image.ndim == 3 else image
-        laplacian = cv2.Laplacian(gray, cv2.CV_64F)
+        laplacian = cv2.Laplacian(gray, cv2.CV_32F)
 
         # Divide into a 4x4 grid and compute noise variance per block
         h, w = gray.shape

@@ -253,14 +253,18 @@ def download_case_document(
             from PIL import Image
 
             pdf = fitz.open(stream=raw_bytes, filetype="pdf")
-            if len(pdf) > 0:
-                pix = pdf[0].get_pixmap(matrix=fitz.Matrix(2.0, 2.0), alpha=False)
-                img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-                buf = io.BytesIO()
-                img.save(buf, format="PNG")
+            try:
+                if len(pdf) > 0:
+                    page = pdf[0]
+                    rect = page.rect
+                    zoom = min(2.0, settings.MAX_IMAGE_DIM / max(float(rect.width), float(rect.height), 1.0))
+                    pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
+                    img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                    buf = io.BytesIO()
+                    img.save(buf, format="PNG")
+                    return Response(content=buf.getvalue(), media_type="image/png")
+            finally:
                 pdf.close()
-                return Response(content=buf.getvalue(), media_type="image/png")
-            pdf.close()
         except Exception as e:
             logger.error(f"Failed to render PDF preview for case {case_id}: {redact_secrets(e)}")
             raise HTTPException(status_code=500, detail="Failed to render PDF preview.")
@@ -332,6 +336,7 @@ def get_case_status(case_id: str, db: Any = Depends(get_db)):
         "RESOLVED_REJECT": 100,
         "RESOLVED_ESCALATE": 100,
         "AUTO_CLEARED_ROUTINE": 100,
+        "FAILED": 100,
     }
 
     return CaseStatusResponse(

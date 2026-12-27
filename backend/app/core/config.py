@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_BYTES: int = 15 * 1024 * 1024  # 15 MB
     ALLOWED_EXTENSIONS: List[str] = [".png", ".jpg", ".jpeg", ".tiff", ".pdf"]
 
+    # Cloud-Safe Imaging Limits (prevents OOM kills on 512 MB containers like Render Free Tier)
+    PDF_RENDER_DPI: int = 180
+    MAX_IMAGE_DIM: int = 1600
+    OCR_TIMEOUT_SECONDS: int = 15
+
     # Base Paths
     BASE_DIR: Path = Path(__file__).resolve().parent.parent.parent.parent
     DATA_DIR: Path = Field(default_factory=lambda: Path("./data").resolve())
